@@ -1,14 +1,14 @@
 """
 Langraph agent for conversation management and tool invocation.
 """
-from typing import TypedDict, Annotated, Literal, List
+from typing import TypedDict, Annotated, Literal, List, Optional
 from langgraph.graph import StateGraph, END
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, AIMessage
-from langchain_core.tools import tool
 from core.config import settings
 import logging
 import re
+import json
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +32,10 @@ class ConversationAgent:
             api_key=settings.OPENAI_API_KEY
         )
         self.graph = self._build_graph()
+        
+        # Import memory service
+        from services.memory_service import memory_service
+        self.memory = memory_service
     
     def _build_graph(self) -> StateGraph:
         """Build the Langraph state graph."""
@@ -74,20 +78,30 @@ class ConversationAgent:
     def _create_contextual_prompt(self, state: AgentState) -> str:
         """Create a contextual prompt based on current state."""
         context = state.get("context", {})
-        prompt = """
-You are a helpful assistant for managing accounts, facilities, and notes.
-You can:
-1. Fetch account details by account ID
-2. Fetch facility details by facility ID or name
-3. Save notes
-4. Fetch saved notes
+        prompt = """You are a helpful assistant for managing accounts, facilities, and notes.
+
+IMPORTANT: You MUST respond in this JSON format:
+{
+  "intent": "what the user wants to do",
+  "entities": {"key": "value"},
+  "action": "tool_name",
+  "data": {},
+  "natural_language": "Your response in natural language"
+}
 
 Available tools:
 - fetch_account: Get account information by ID
-- fetch_facility: Get facility information by ID or name
+- fetch_facility: Get facility information by ID or name  
 - save_note: Save a note for the user
 - fetch_notes: Retrieve user's notes
 
+Available actions: "fetch_account", "fetch_facility", "save_note", "fetch_notes", "chat"
+
+Generate a response that includes both:
+1. Structured data (intent, entities, action, data)
+2. Natural language explanation for the user
+
+Do NOT include markdown or code blocks in your response. Just return the JSON directly.
 """
         
         # Add context if available
@@ -248,6 +262,72 @@ Available tools:
         
         return "Unknown tool requested."
     
+    def parse_response(self, response: str) -> Optional[dict]:
+        """
+        Parse the agent response to extract structured data.
+        
+        Args:
+            response: The agent's response string
+            
+        Returns:
+            Dictionary with structured data or None
+        """
+        try:
+            # Try to parse JSON from response
+            # Look for JSON pattern with nested braces support
+            stack = []
+            start = -1
+            
+            for i, char in enumerate(response):
+                if char == '{':
+                    if start == -1:
+                        start = i
+                    stack.append(char)
+                elif char == '}':
+                    if stack:
+                        stack.pop()
+                        if not stack and start != -1:
+                            json_str = response[start:i+1]
+                            parsed = json.loads(json_str)
+                            
+                            from api.routes import StructuredData
+                            return StructuredData(
+                                intent=parsed.get("intent"),
+                                entities=parsed.get("entities"),
+                                action=parsed.get("action"),
+                                data=parsed.get("data")
+                            )
+            
+            return None
+        except (json.JSONDecodeError, Exception) as e:
+            logger.warning(f"Could not parse structured response: {e}")
+            return None
+    
+    def determine_card_key(self, structured_data: Optional[dict]) -> Optional[str]:
+        """
+        Determine the card_key based on structured data.
+        
+        Args:
+            structured_data: Structured data from the response
+            
+        Returns:
+            Card key string or None
+        """
+        if not structured_data:
+            return None
+        
+        action = structured_data.action if hasattr(structured_data, 'action') else structured_data.get('action')
+        
+        card_mapping = {
+            "fetch_account": "account_card",
+            "fetch_facility": "facility_card",
+            "save_note": "notes_card",
+            "fetch_notes": "notes_card",
+            "chat": "text_card"
+        }
+        
+        return card_mapping.get(action, "text_card")
+    
     async def chat(self, message: str, session_id: str, user_id: str, context: dict = None) -> str:
         """
         Process a chat message and return the agent's response.
@@ -261,15 +341,44 @@ Available tools:
         Returns:
             The agent's response
         """
+        # Retrieve conversation history from memory
+        history = await self.memory.get_messages(session_id)
+        
+        # Build messages list from history
+        messages = []
+        if history:
+            for msg in history:
+                if msg["role"] == "user":
+                    messages.append(HumanMessage(content=msg["content"]))
+                elif msg["role"] == "assistant":
+                    messages.append(AIMessage(content=msg["content"]))
+        
+        # Add current message
+        messages.append(HumanMessage(content=message))
+        
+        # Merge context with existing context from memory
+        existing_context = await self.memory.get_context(session_id) or {}
+        merged_context = {**existing_context, **(context or {"user_id": user_id})}
+        
         state = {
-            "messages": [HumanMessage(content=message)],
+            "messages": messages,
             "session_id": session_id,
-            "context": context or {"user_id": user_id}
+            "context": merged_context
         }
         
         result = await self.graph.ainvoke(state)
         
-        # Return the last AI message
+        # Save the conversation to memory
+        await self.memory.save_message(session_id, "user", message)
+        
+        # Extract and save agent response
         ai_messages = [msg for msg in result["messages"] if isinstance(msg, AIMessage)]
-        return ai_messages[-1].content if ai_messages else "I'm sorry, I couldn't generate a response."
+        agent_response = ai_messages[-1].content if ai_messages else "I'm sorry, I couldn't generate a response."
+        
+        await self.memory.save_message(session_id, "assistant", agent_response)
+        
+        # Update context in memory
+        await self.memory.save_context(session_id, merged_context)
+        
+        return agent_response
 

@@ -26,11 +26,23 @@ class ChatRequest(BaseModel):
     message: str
     session_id: str
     user_id: str
+    account_id: Optional[str] = None
+    facility_id: Optional[str] = None
+
+
+class StructuredData(BaseModel):
+    """Structured data for card rendering."""
+    intent: Optional[str] = None
+    entities: Optional[dict] = None
+    action: Optional[str] = None
+    data: Optional[dict] = None
 
 
 class ChatResponse(BaseModel):
     """Response model for chat endpoint."""
-    response: str
+    natural_language: str
+    structured_data: Optional[StructuredData] = None
+    card_key: Optional[str] = None
     session_id: str
 
 
@@ -60,24 +72,38 @@ async def chat(
     Chat endpoint for conversing with the agent.
     
     Args:
-        request: Chat request containing message, session_id, and user_id
+        request: Chat request containing message, session_id, user_id, account_id, facility_id
         db: Database session
         
     Returns:
-        Agent's response
+        Agent's response with natural language, structured data, and card_key
     """
     try:
+        # Initialize context with optional account_id and facility_id
+        context = {
+            "user_id": request.user_id,
+            "account_id": request.account_id,
+            "facility_id": request.facility_id
+        }
+        
         agent = ConversationAgent(db_session=db)
         response = await agent.chat(
             message=request.message,
             session_id=request.session_id,
-            user_id=request.user_id
+            user_id=request.user_id,
+            context=context
         )
+        
+        # Parse response to extract structured data
+        structured_data = agent.parse_response(response)
+        card_key = agent.determine_card_key(structured_data)
         
         logger.info(f"Chat processed: session={request.session_id}, user={request.user_id}")
         
         return ChatResponse(
-            response=response,
+            natural_language=response,
+            structured_data=structured_data,
+            card_key=card_key,
             session_id=request.session_id
         )
     

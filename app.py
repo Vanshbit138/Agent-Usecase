@@ -17,8 +17,18 @@ async def lifespan(app: FastAPI):
     # Startup
     setup_logging()
     await init_db()
+    
+    # Initialize memory service if Redis is enabled
+    if settings.REDIS_ENABLED:
+        from services.memory_service import memory_service
+        await memory_service.connect()
+    
     yield
+    
     # Shutdown (cleanup if needed)
+    if settings.REDIS_ENABLED:
+        from services.memory_service import memory_service
+        await memory_service.disconnect()
 
 
 def create_app() -> FastAPI:
