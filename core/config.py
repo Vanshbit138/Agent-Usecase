@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     # Database
     DATABASE_URL: str = os.getenv(
         "DATABASE_URL",
-        "postgresql+asyncpg://postgres:postgres@localhost:5432/agent_db"
+        "postgresql+asyncpg://postgres:postgres@localhost:5432/agent_db"  # Use .env for actual credentials
     )
     
     # Redis

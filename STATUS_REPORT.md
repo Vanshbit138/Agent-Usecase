@@ -84,12 +84,12 @@ Both Docker and Local environments are **fully operational** and serving API req
 
 ### Environment Variables:
 ```bash
-DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5433/agent_db
+DATABASE_URL=postgresql+asyncpg://postgres:***MASKED***@localhost:5433/agent_db
 REDIS_URL=redis://localhost:6379/0
-OPENAI_API_KEY=sk-***MASKED*** # Never commit real API keys!
+OPENAI_API_KEY=sk-***MASKED***
 ```
 
-**⚠️ Security Note:** Replace `sk-***MASKED***` with your actual OpenAI API key in `.env` file. Never commit real API keys to version control.
+**⚠️ Security Note:** Replace masked values with your actual credentials in `.env` file. Never commit real credentials to version control.
 
 ### Database:
 - **Type:** PostgreSQL (Docker)

@@ -52,7 +52,7 @@ The chat endpoint is **configured correctly** and loads the API key from the `.e
 
 ### Environment Variables ✅
 ```bash
-DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/agent_db
+DATABASE_URL: postgresql+asyncpg://postgres:***MASKED***@postgres:5432/agent_db
 REDIS_URL: redis://redis:6379/0
 REDIS_ENABLED: true
 LOG_LEVEL: INFO

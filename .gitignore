@@ -33,6 +33,9 @@ wheels/
 # Environment
 .env
 .env.local
+.env.*
+!env.example
+*.env
 
 # Logs
 logs/

@@ -106,7 +106,7 @@ agent_redis     Up        localhost:6379->6379/tcp
 
 ## 🔧 Configuration
 
-- **Database URL:** `postgresql+asyncpg://postgres:postgres@localhost:5433/agent_db`
+- **Database URL:** `postgresql+asyncpg://postgres:***MASKED***@localhost:5433/agent_db`
 - **Port:** 8000
 - **Environment:** Development
 - **Logs Location:** `logs/app.log`
